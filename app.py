@@ -43,6 +43,55 @@ def md_to_html(text: str) -> str:
 app.jinja_env.filters['md'] = md_to_html
 
 
+# ── Chinese-numeral percentages → Arabic (百分之二十二 → 22%) ──────────────────
+_ZH_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "三": 3, "四": 4,
+              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_D = "[零〇一二三四五六七八九]"
+_ZH_NUM = (rf"(?:\d+(?:\.\d+)?"
+           rf"|(?:一百(?:零{_D}|{_D}十{_D}?)?|百|[一二三四五六七八九]?十{_D}?|{_D})(?:點{_D}+)?)")
+_PCT_RE = re.compile(
+    rf"百分之\s*({_ZH_NUM})"
+    # optional range end: 百分之二十到三十 (only when clearly the end of the range)
+    rf"(?:\s*(至|到|～|~)\s*({_ZH_NUM})(?=之間|的區間|[，。；、）」！？\s]|$))?"
+)
+
+
+def _zh_to_arabic(num: str) -> str:
+    if num[0].isdigit():
+        return num
+    integer, _, frac = num.partition("點")
+    if integer == "百":
+        value = 100
+    else:
+        value, digit = 0, 0
+        for ch in integer:
+            if ch == "百":
+                value, digit = value + (digit or 1) * 100, 0
+            elif ch == "十":
+                value, digit = value + (digit or 1) * 10, 0
+            else:
+                digit = _ZH_DIGITS[ch]
+        value += digit
+    return f"{value}.{''.join(str(_ZH_DIGITS[c]) for c in frac)}" if frac else str(value)
+
+
+def arabic_percentages(text: str) -> str:
+    """Rewrite every 百分之X in the report body as X% (Arabic numerals)."""
+    if not text:
+        return text
+
+    def _sub(m):
+        out = _zh_to_arabic(m.group(1)) + "%"
+        if m.group(3):
+            out += m.group(2) + _zh_to_arabic(m.group(3)) + "%"
+        return out
+
+    return _PCT_RE.sub(_sub, text)
+
+
+app.jinja_env.filters['arabic_pct'] = arabic_percentages
+
+
 def truncate_at_sentence(text: str, max_chars: int = 720) -> str:
     """Truncate text at the last sentence-end punctuation (。！？…) before max_chars.
     Only the overflow tail is removed; the bulk of the text is preserved."""
@@ -384,6 +433,9 @@ CHILD4_CHAPTER = {
 }
 
 SYSTEM_PROMPT = """你是一位擁有二十年臨床經驗的家庭系統治療師，同時具備深厚的神經科學與認知科學背景。你的專長是透過腦波科學數據，精準識別家庭成員的核心心理問題，並以具體的科學框架進行深度分析，最後以溫暖有力的語言引導家庭走向改變。
+
+═══ 數字格式（嚴格遵守）═══
+所有腦波數值與百分比一律使用阿拉伯數字加百分號（例如：22%、74%），絕對不可寫成國字（禁止「百分之二十二」這類寫法）。
 
 ═══ 腦波七項指標精確科學定義 ═══
 
@@ -883,6 +935,7 @@ def generate_section_text(
                 raise ValueError(f"Empty response (finish_reason={response.candidates[0].finish_reason if response.candidates else 'unknown'})")
             text = text.strip()
             text = fix_honorifics(text, members)
+            text = arabic_percentages(text)
             return text
         except Exception as e:
             err_str = str(e)

@@ -1097,7 +1097,7 @@ document.getElementById('pdf-guide-overlay').addEventListener('click', function(
 {% for section in chapter.sections %}
 {% set key = chapter.num|string + '_' + section.num|string %}
 {% set result = results.get(key, {}) %}
-{% set text = result.get('text', '（此節內容生成中...）') %}
+{% set text = result.get('text', '（此節內容生成中...）')|arabic_pct %}
 {% set image_path = result.get('image_path') %}
 {% set sec_label = sec_zh[loop.index0] if loop.index0 < 4 else loop.index|string %}
 
